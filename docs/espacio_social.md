@@ -76,7 +76,7 @@ Registros: `docs/evidencias/social/`.
 1. **Moderación en navegador:** el panel (ocultar/restituir, permisos) se comprobó con pruebas de backend, **no** con una E2E de navegador.
 2. Solo Chrome; responsive verificado a 360/768/1366 px por emulación.
 3. **Sin recuperación de contraseña ni cambio de contraseña** (no hay correo). Un olvido lo resuelve el Administrador creando/restableciendo la cuenta desde el panel.
-4. Tokens sin caducidad (se invalidan al cerrar sesión o al desactivar la cuenta).
+4. Los tokens caducan a los 14 días (`SOCIAL_TOKEN_DIAS`) y se invalidan al cerrar sesión o al desactivar la cuenta. Hay un solo token por cuenta: cerrar sesión la cierra en todos los dispositivos.
 5. El ranking se calcula en cada consulta (adecuado para el piloto de ~13 fichas; con miles de cuentas habría que cachearlo).
 6. Sin ranking solo de amistades, sin notificaciones, sin bloqueo de personas.
 7. Protección de datos personales y términos de uso para opiniones públicas: revisar antes de abrir al público. HTTPS sigue sin desplegarse.

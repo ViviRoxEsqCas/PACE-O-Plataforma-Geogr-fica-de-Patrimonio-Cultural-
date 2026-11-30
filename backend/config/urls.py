@@ -5,6 +5,8 @@ from django.http import FileResponse, Http404
 from django.urls import include, path, re_path
 from django.views.static import serve
 
+from .seguridad import limitar_ingreso_al_panel
+
 admin.site.site_header = "Paceño · Administración editorial"
 admin.site.site_title = "Paceño"
 admin.site.index_title = "Gestión del patrimonio cultural"
@@ -19,6 +21,8 @@ def pwa(request, ruta=""):
 
 
 urlpatterns = [
+    # Antes que admin.site.urls: el mismo formulario del panel, con límite de intentos.
+    path("admin/login/", limitar_ingreso_al_panel(admin.site.login)),
     path("admin/", admin.site.urls),
     path("api/", include("apps.social.urls")),  # antes que el router: rutas más específicas (bienes/<id>/social/…)
     path("api/", include("apps.patrimonio.urls")),

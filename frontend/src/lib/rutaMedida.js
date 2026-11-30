@@ -136,7 +136,7 @@ export function generarRuta({ bienes, minutos, ritmo = "normal", categorias = []
 
 /** Enlace de Google Maps con las paradas en orden, a pie (hasta 8 paradas = origen + 7 intermedias + destino). */
 export function enlaceRecorrido(resultado) {
-  const { paradas, origen, usaPosicion, regresar } = resultado;
+  const { paradas, usaPosicion, regresar } = resultado;
   if (!paradas.length) return null;
   const texto = (p) => `${p.lat},${p.lon}`;
   const puntos = paradas.map((p) => punto(p.bien));
@@ -144,9 +144,10 @@ export function enlaceRecorrido(resultado) {
   let destino;
   let intermedios;
   if (usaPosicion) {
-    parametros.set("origin", texto(origen));
-    destino = regresar ? origen : puntos[puntos.length - 1];
-    intermedios = regresar ? puntos : puntos.slice(0, -1);
+    // Sin «origin»: la posición de la persona no sale en la URL; Google Maps parte de donde esté, si ella lo permite.
+    // Por la misma razón, el enlace termina en la última parada aunque se pida volver al punto de partida.
+    destino = puntos[puntos.length - 1];
+    intermedios = puntos.slice(0, -1);
   } else {
     parametros.set("origin", texto(puntos[0]));
     destino = regresar ? puntos[0] : puntos[puntos.length - 1];

@@ -29,7 +29,8 @@ class Privacidad(models.TextChoices):
 
 def ruta_foto_perfil(instancia, nombre):
     extension = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else "jpg"
-    return f"perfiles/usuario_{instancia.usuario_id}.{extension}"
+    # Nombre no adivinable: con «usuario_<id>» se podían pedir por número las fotos de perfiles privados.
+    return f"perfiles/usuario_{instancia.usuario_id}_{uuid.uuid4().hex}.{extension}"
 
 
 def ruta_banner_perfil(instancia, nombre):

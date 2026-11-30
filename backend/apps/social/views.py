@@ -5,7 +5,6 @@ from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions, status
-from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -14,6 +13,7 @@ from rest_framework.views import APIView
 from apps.patrimonio.models import BienPatrimonial, EstadoPublicacion
 
 from . import reglas
+from .autenticacion import TokenConCaducidad, token_vigente
 from .models import Amistad, EstadoAmistad, Privacidad, ReporteComentario, Valoracion, VisitaDeclarada
 from .serializers import (
     PerfilPropioSerializer, RegistroSerializer, ReporteComentarioEntradaSerializer, SolicitudAmistadSerializer,
@@ -28,7 +28,7 @@ MAX_SOLICITUDES_PENDIENTES = 20
 class BaseSocial(APIView):
     """La API pública anterior sigue anónima: aquí se acepta (no se exige) el token en cada vista."""
 
-    authentication_classes = [TokenAuthentication]
+    authentication_classes = [TokenConCaducidad]
     permission_classes = [permissions.IsAuthenticated]
 
 
@@ -54,6 +54,8 @@ def respuesta_de_sesion(usuario, request, token, codigo=status.HTTP_200_OK):
 
 
 class RegistroView(BaseSocial):
+    # Sin autenticación: el límite por IP (AnonRateThrottle) se saltaba al enviar un token propio en la cabecera.
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     throttle_classes = [RegistroThrottle]
 
@@ -64,20 +66,21 @@ class RegistroView(BaseSocial):
             usuario = s.save()
         except IntegrityError:  # carrera entre dos registros del mismo nombre
             return error("username", "Ese nombre de usuario ya está en uso.")
-        token, _ = Token.objects.get_or_create(user=usuario)
-        return respuesta_de_sesion(usuario, request, token, status.HTTP_201_CREATED)
+        return respuesta_de_sesion(usuario, request, token_vigente(usuario), status.HTTP_201_CREATED)
 
 
 class AccesoView(BaseSocial):
+    authentication_classes = []  # misma razón que en RegistroView; además, un token viejo no impide volver a ingresar
     permission_classes = [permissions.AllowAny]
     throttle_classes = [AccesoThrottle]
 
     def post(self, request):
-        usuario = authenticate(request, username=str(request.data.get("username", "")), password=str(request.data.get("password", "")))
+        datos = request.data if hasattr(request.data, "get") else {}
+        usuario_txt, clave = str(datos.get("username", "")), str(datos.get("password", ""))
+        usuario = None if "\x00" in usuario_txt else authenticate(request, username=usuario_txt, password=clave)
         if usuario is None or not usuario.is_active:
             return error("Usuario o contraseña incorrectos.", codigo=status.HTTP_400_BAD_REQUEST)
-        token, _ = Token.objects.get_or_create(user=usuario)
-        return respuesta_de_sesion(usuario, request, token)
+        return respuesta_de_sesion(usuario, request, token_vigente(usuario))
 
 
 class SalidaView(BaseSocial):
@@ -206,7 +209,7 @@ class ComentariosView(Publica):
         bien = bien_publicado_o_404(bien_id)
         consulta = Valoracion.objects.filter(bien=bien, comentario_oculto=False).exclude(comentario="").select_related("usuario__perfil_visitante").order_by("-updated_at", "-id")
         try:
-            pagina = max(int(request.query_params.get("page", 1)), 1)
+            pagina = min(max(int(request.query_params.get("page", 1)), 1), 100_000)
         except ValueError:
             pagina = 1
         tam = 10
@@ -248,7 +251,14 @@ class MiValoracionView(BaseSocial):
 
     def delete(self, request, bien_id):
         bien = bien_publicado_o_404(bien_id)
-        borradas, _ = Valoracion.objects.filter(usuario=request.user, bien=bien).delete()
+        propias = Valoracion.objects.filter(usuario=request.user, bien=bien)
+        # Borrar y volver a publicar dejaba visible de nuevo un comentario ocultado por moderación.
+        if propias.filter(comentario_oculto=True).exists():
+            return error(
+                "Tu comentario fue ocultado por moderación y no puede retirarse. Puedes cambiar tus estrellas o tu texto.",
+                codigo=status.HTTP_409_CONFLICT,
+            )
+        borradas, _ = propias.delete()
         if not borradas:
             return error("No tiene una valoración para este bien.", codigo=status.HTTP_404_NOT_FOUND)
         return Response(status=status.HTTP_204_NO_CONTENT)

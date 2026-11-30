@@ -5,6 +5,8 @@ import { EVENTO_SESION_EXPIRADA, guardarToken, leerToken } from "./sesion";
 
 const BASE = (import.meta.env?.VITE_API_URL ?? "").replace(/\/$/, "");
 export const TAMANO_MAXIMO = 100; // máximo que admite la API por página
+// Margen para que un servidor gratuito «dormido» despierte (cerca de 1 min); pasado ese tiempo se ofrece reintentar.
+export const ESPERA_MAXIMA_MS = 75000;
 
 /**
  * Dirección con la que el navegador pide una imagen de la API. La API entrega rutas «/media/…» sin host (así el
@@ -36,15 +38,28 @@ function consulta(params) {
 async function pedir(ruta, params, signal, opciones = {}) {
   let respuesta;
   const token = leerToken();
+  const control = new AbortController();
+  let agotado = false;
+  const cancelar = () => control.abort();
+  if (signal?.aborted) control.abort();
+  else signal?.addEventListener("abort", cancelar, { once: true });
+  const reloj = setTimeout(() => {
+    agotado = true;
+    control.abort();
+  }, ESPERA_MAXIMA_MS);
   try {
     respuesta = await fetch(`${BASE}${ruta}${consulta(params)}`, {
-      signal,
       ...opciones,
+      signal: control.signal,
       headers: { Accept: "application/json", ...(token ? { Authorization: `Token ${token}` } : {}), ...(opciones.headers ?? {}) },
     });
   } catch (error) {
+    if (agotado) throw new ApiError("El servidor tardó demasiado en responder. Inténtalo de nuevo.");
     if (error?.name === "AbortError") throw error;
     throw new ApiError("No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.");
+  } finally {
+    clearTimeout(reloj);
+    signal?.removeEventListener("abort", cancelar);
   }
   if (respuesta.status === 429) {
     throw new ApiError(

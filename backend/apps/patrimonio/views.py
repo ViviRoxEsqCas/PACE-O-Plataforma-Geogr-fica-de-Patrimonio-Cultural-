@@ -47,7 +47,7 @@ class BienViewSet(viewsets.ReadOnlyModelViewSet):
             qs = qs.prefetch_related("recursos__licencia")
         categoria = self.request.query_params.get("categoria")
         if categoria:
-            qs = qs.filter(categoria_id=categoria) if categoria.isdigit() else qs.none()
+            qs = qs.filter(categoria_id=categoria) if categoria.isdecimal() else qs.none()
         texto = (self.request.query_params.get("q") or "").strip()
         if texto:
             qs = qs.filter(nombre__unaccent__icontains=texto)

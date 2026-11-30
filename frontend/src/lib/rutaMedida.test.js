@@ -92,14 +92,20 @@ describe("generarRuta", () => {
 });
 
 describe("enlaceRecorrido y formatearMinutos", () => {
-  it("arma el enlace con origen, paradas intermedias y destino en orden", () => {
+  it("arma el enlace con paradas y destino en orden, sin enviar la posición de la persona", () => {
     const r = generarRuta({ bienes: catalogo, minutos: 180, inicio: { lat: -16.49, lon: -68.13 } });
     const url = new URL(enlaceRecorrido(r));
     expect(url.searchParams.get("travelmode")).toBe("walking");
-    expect(url.searchParams.get("origin")).toBe("-16.49,-68.13");
+    expect(url.searchParams.has("origin")).toBe(false);
+    expect(url.toString()).not.toContain("-16.49%2C-68.13");
     const ultima = r.paradas[r.paradas.length - 1].bien;
     expect(url.searchParams.get("destination")).toBe(`${ultima.latitud},${ultima.longitud}`);
     expect((url.searchParams.get("waypoints") ?? "").split("|").filter(Boolean)).toHaveLength(r.paradas.length - 1);
+  });
+
+  it("tampoco envía la posición cuando se pide volver al punto de partida", () => {
+    const r = generarRuta({ bienes: catalogo, minutos: 240, inicio: { lat: -16.49, lon: -68.13 }, regresar: true });
+    expect(decodeURIComponent(enlaceRecorrido(r))).not.toContain("-16.49,-68.13");
   });
 
   it("no genera enlace sin paradas", () => {

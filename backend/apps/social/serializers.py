@@ -1,9 +1,12 @@
+import io
+import os
 import re
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image, ImageOps
 from rest_framework import serializers
 
 from .models import PerfilVisitante, Privacidad, Valoracion
@@ -15,6 +18,30 @@ FOTO_MAX_BYTES = 2 * 1024 * 1024
 FOTO_FORMATOS = {"JPEG", "PNG", "WEBP"}
 BANNER_MAX_BYTES = 3 * 1024 * 1024
 BANNER_ANCHO_MINIMO = 600  # px: por debajo se vería pixelado en la cabecera del perfil
+PIXELES_MAXIMOS = 40_000_000  # evita que un archivo pequeño agote la memoria al descomprimirse
+EXTENSIONES = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+
+
+def sin_metadatos(archivo, formato):
+    """Vuelve a codificar la imagen solo con sus píxeles: se descartan EXIF (incluida la ubicación GPS), XMP y textos.
+    Devuelve (archivo_nuevo, ancho). La orientación indicada por la cámara se aplica antes de descartarla."""
+    archivo.seek(0)
+    original = Image.open(archivo)
+    if original.width * original.height > PIXELES_MAXIMOS:
+        raise serializers.ValidationError("La imagen tiene demasiados píxeles; redúzcala e inténtelo de nuevo.")
+    try:
+        derecha = ImageOps.exif_transpose(original)
+        transparente = derecha.mode in ("RGBA", "LA", "PA") or "transparency" in derecha.info
+        modo = "RGBA" if transparente and formato != "JPEG" else "RGB"
+        pixeles = derecha.convert(modo)
+        limpia = Image.new(modo, pixeles.size)
+        limpia.paste(pixeles)
+        salida = io.BytesIO()
+        limpia.save(salida, formato, **({} if formato == "PNG" else {"quality": 90}))
+    except Exception:
+        raise serializers.ValidationError("El archivo no es una imagen válida.")
+    nombre = os.path.splitext(archivo.name)[0] + EXTENSIONES[formato]
+    return SimpleUploadedFile(nombre, salida.getvalue(), f"image/{formato.lower()}"), limpia.width
 
 
 def perfil_de(usuario) -> PerfilVisitante:
@@ -104,8 +131,7 @@ class PerfilPropioSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("El archivo no es una imagen válida.")
         if formato not in FOTO_FORMATOS:
             raise serializers.ValidationError("Use una imagen JPG, PNG o WEBP.")
-        archivo.seek(0)
-        return archivo
+        return sin_metadatos(archivo, formato)[0]
 
     def validate_banner(self, archivo):
         if archivo is None:
@@ -114,16 +140,16 @@ class PerfilPropioSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("El banner no puede superar los 3 MB.")
         try:
             imagen = Image.open(archivo)
-            formato, ancho = imagen.format, imagen.width
+            formato = imagen.format
             imagen.verify()
         except Exception:
             raise serializers.ValidationError("El archivo no es una imagen válida.")
         if formato not in FOTO_FORMATOS:
             raise serializers.ValidationError("Use una imagen JPG, PNG o WEBP.")
+        limpio, ancho = sin_metadatos(archivo, formato)
         if ancho < BANNER_ANCHO_MINIMO:
             raise serializers.ValidationError(f"El banner debe tener al menos {BANNER_ANCHO_MINIMO} px de ancho.")
-        archivo.seek(0)
-        return archivo
+        return limpio
 
     def update(self, perfil, datos):
         for campo in ("foto", "banner"):

@@ -68,11 +68,9 @@ function Imagenes({ imagenes, nombre }) {
   );
 }
 
-/** Enlace de «Cómo llegar»: indicaciones de Google Maps hacia el bien (desde tu posición si ya la compartiste). */
-function enlaceComoLlegar(bien, posicion) {
-  const destino = `${bien.latitud},${bien.longitud}`;
-  const origen = posicion ? `&origin=${posicion.lat},${posicion.lon}` : "";
-  return `https://www.google.com/maps/dir/?api=1&destination=${destino}${origen}`;
+/** Enlace de «Cómo llegar» a Google Maps. Solo lleva el destino: la posición de la persona no se pone en la URL. */
+function enlaceComoLlegar(bien) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${bien.latitud},${bien.longitud}`;
 }
 
 export default function Ficha() {
@@ -216,7 +214,7 @@ export default function Ficha() {
                       <MapaBienes ficha className="detail-mini-map" bienes={[bien]} posicion={posicion} etiqueta={`Mapa con la ubicación de ${bien.nombre}`} />
                     </div>
                     <div className="detail-location-card__actions">
-                      <a className="cta-pill-btn" href={enlaceComoLlegar(bien, posicion)} target="_blank" rel="noopener noreferrer">
+                      <a className="cta-pill-btn" href={enlaceComoLlegar(bien)} target="_blank" rel="noopener noreferrer">
                         <Navigation aria-hidden="true" />
                         Cómo llegar
                       </a>

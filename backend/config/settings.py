@@ -53,6 +53,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Antes de WhiteNoise: así la portada de la PWA (que sirve WhiteNoise) también lleva X-Frame-Options.
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.seguridad.RechazarCaracterNulo",
     "whitenoise.middleware.WhiteNoiseMiddleware",  # sirve /static/ (admin) y la PWA compilada en producción
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -60,7 +63,6 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
-    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -107,6 +109,8 @@ if _URL_BD:
     _sslmode = parse_qs(_bd.query).get("sslmode", [""])[0]
     if _sslmode:
         DATABASES["default"]["OPTIONS"] = {"sslmode": _sslmode}
+# Si la base no responde, se desiste a los pocos segundos en lugar de dejar la petición colgada.
+DATABASES["default"].setdefault("OPTIONS", {})["connect_timeout"] = int(os.getenv("DB_CONNECT_TIMEOUT", "10"))
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -179,11 +183,33 @@ REST_FRAMEWORK = {
         "social_registro": os.getenv("SOCIAL_REGISTRO_LIMITE", "5/hour"),
         "social_escritura": os.getenv("SOCIAL_ESCRITURA_LIMITE", "120/hour"),
         "social_amistad": os.getenv("SOCIAL_AMISTAD_LIMITE", "20/day"),
+        # Intentos de ingreso al panel /admin/ por IP.
+        "panel_acceso": os.getenv("PANEL_ACCESO_LIMITE", "20/hour"),
     },
+    # Base de datos caída o inaccesible: respuesta 503 en JSON en lugar de un error 500 genérico.
+    "EXCEPTION_HANDLER": "config.seguridad.manejar_excepcion",
     # Si hay un proxy inverso delante (semana 4), indique cuántos: la IP real viene de X-Forwarded-For.
     # 0 = sin proxy: se usa REMOTE_ADDR. No convertir 0 en None: DRF tomaría entonces toda la cabecera
     # X-Forwarded-For (que el cliente controla) como identidad y el límite de reportes sería evadible.
     "NUM_PROXIES": int(os.getenv("NUM_PROXIES", "0")),
+}
+
+# Los tokens de las cuentas de visitante dejan de valer pasados estos días.
+SOCIAL_TOKEN_DIAS = int(os.getenv("SOCIAL_TOKEN_DIAS", "14"))
+
+# La política por defecto de Django («same-origin») impide enviar el Referer a OpenStreetMap, que lo exige para
+# entregar las teselas del mapa. Esta envía solo el origen (nunca la ruta) a otros sitios.
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+# Con DEBUG=False Django no escribe los errores en la consola: sin esto no quedan en el registro del servidor.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"consola": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "django.request": {"handlers": ["consola"], "level": "ERROR", "propagate": False},
+        "paceno": {"handlers": ["consola"], "level": "ERROR", "propagate": False},
+    },
 }
 
 # --- CORS restringido al origen de la PWA (sección 8.2) ---
